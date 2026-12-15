@@ -1,0 +1,15 @@
+TOKEN = security.issue_token('ivan@telco.com', 'telco-crm', 'auditor')
+ivan token prefix: eyJhbGciOiJSUzI1NiIsInR5...
+seed customer_id: C1224
+
+GET /v1/audit/customers/C1224
+  HTTP 200 (expect 200) OK
+  {"customer_id":"C1224","events":[{"ts":"2026-12-15T18:04:16.285246+00:00","request_id":"req_2ec539f1","path":"/v1/models/churn-predictor/predict","status":200,"resource_name":"churn-predictor","decision":"score=0.987","cost_usd":0.0}]}
+
+POST /v1/models/churn-predictor/predict
+  HTTP 403 (expect 403) OK
+  {"detail":"Role 'auditor' lacks scope 'models:invoke'"}
+
+GET /v1/billing/usage
+  HTTP 403 (expect 403) OK
+  {"detail":"Role 'auditor' lacks scope 'billing:read'"}

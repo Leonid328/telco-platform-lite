@@ -1,0 +1,27 @@
+$ python tools/idp_validate.py idp_requests/prod-ok.yaml
+exit=0
+✅ prod-ok.yaml: політики пройдено — можна застосовувати через Terraform + Helm
+
+
+$ python tools/idp_validate.py idp_requests/prod-single-replica.yaml
+exit=1
+❌ prod-single-replica.yaml: 1 порушень політики
+   • replicas.min має бути ≥ 2 для production
+
+
+$ python tools/idp_validate.py idp_requests/good-retention-agent.yaml
+exit=0
+✅ good-retention-agent.yaml: політики пройдено — можна застосовувати через Terraform + Helm
+
+
+$ python tools/idp_validate.py idp_requests/bad-shadow-llm.yaml
+exit=1
+❌ bad-shadow-llm.yaml: 7 порушень політики
+   • baseImage 'docker.io/someone/vllm:latest' не з переліку схвалених образів
+   • gpu=16 перевищує ліміт 4
+   • replicas некоректні: {'min': 4, 'max': 2}
+   • відсутній costCeiling (обов'язковий бюджет)
+   • compliance.piiScan має бути 'required'
+   • dataResidency 'us-east-1' не дозволений
+   • відсутній observability.auditSink (аудит за замовчуванням)
+

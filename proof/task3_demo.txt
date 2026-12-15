@@ -1,0 +1,166 @@
+[36mШлюз: http://127.0.0.1:8099   |   орендарі: telco-crm, telco-b2b, telco-trial[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 1: Автентифікація: без токена, підробка, прострочений токен   [2m(слайд 42–43)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mGET [0m /health                                    → 200 [32m✅[0m
+       [2mhealth публічний: {"status": "ok"}[0m
+  [33mGET [0m /v1/models                                 → 401 [32m✅[0m
+       [2mбез токена: {"error": "unauthorized"}[0m
+  [33mGET [0m /v1/models                                 → 401 [32m✅[0m
+       [2mпідписаний ЧУЖИМ ключем: {"error": "unauthorized"}[0m
+  [33mGET [0m /v1/models                                 → 401 [32m✅[0m
+       [2mпрострочений: {"error": "unauthorized"}[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 2: RBAC: viewer не може викликати модель, operator — може   [2m(слайд 7, 13)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mPOST[0m /v1/models/churn-predictor/predict         → 403 [32m✅[0m
+       [2mviewer → predict: {"detail": "Role 'viewer' lacks scope 'models:invoke'"}[0m
+  [33mPOST[0m /v1/models/churn-predictor/predict         → 200 [32m✅[0m
+       [2moperator → predict: score=0.987, чинники: ['багато звернень до підтримки', 'падіння використання даних', 'високий щомісячний рахунок'][0m
+  [33mGET [0m /v1/billing/usage                          → 403 [32m✅[0m
+       [2moperator → billing (admin-only): {"detail": "Role 'operator' lacks scope 'billing:read'"}[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 3: Ізоляція орендарів: чужий клієнт = 404, а підроблений X-Tenant-Id ігнорується   [2m(слайд 7, 42)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mPOST[0m /v1/models/churn-predictor/predict         → 404 [32m✅[0m
+       [2mcrm-токен просить клієнта b2b: {"detail": "not found"}[0m
+  [33mPOST[0m /v1/models/churn-predictor/predict         → 404 [32m✅[0m
+       [2mX-Tenant-Id: telco-b2b у заголовку: {"detail": "not found"}[0m
+  [33mPOST[0m /v1/models/churn-predictor/predict         → 200 [32m✅[0m
+       [2mсвій клієнт зі спуфінгом заголовка: tenant береться з JWT → працює як crm[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 4: ГОЛОВНА ДЕМОНСТРАЦІЯ: запит менеджера → агент → наскрізний trace   [2m(слайд 46–47)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 200 [32m✅[0m
+       [2mагент для клієнта C1200: status=pending_approval, offer=12% знижка лояльності + пріоритетна підтримка[0m
+
+[2m  Пояснення:[0m Ймовірність відтоку клієнта — 75%. Ключові чинники: багато звернень до підтримки; мала тривалість обслуговування; високий щомісячний рахунок. Рекомендація за політикою «Лояльність при частих зверненнях»: Клієнтам з частими зверненнями до підтримки пропонуйте пріоритетну підтримку та знижку на 3 місяці.
+[2m  Ви спілкуєтеся з AI-асистентом[0m
+[2m  Trace (як на слайді 47):[0m
+  {
+    "request_id": "req_6522c7cb",
+    "tenant_id": "telco-crm",
+    "steps": [
+      {
+        "tier": "ml",
+        "op": "predict",
+        "latency_ms": 0.0,
+        "result": "score=0.746"
+      },
+      {
+        "tier": "llm",
+        "op": "retrieve",
+        "latency_ms": 0.1,
+        "result": "3 docs"
+      },
+      {
+        "tier": "llm",
+        "op": "explain",
+        "latency_ms": 0.0,
+        "backend": "stub",
+        "faithfulness_proxy": 0.73
+      },
+      {
+        "tier": "agent",
+        "op": "draft_offer",
+        "latency_ms": 0.0,
+        "discount_pct": 12
+      },
+      {
+        "tier": "agent",
+        "op": "guardrail_check",
+        "latency_ms": 0.0,
+        "needs_approval": true,
+        "limit_pct": 10
+      },
+      {
+        "tier": "agent",
+        "op": "human_approval",
+        "result": "pending",
+        "approval_id": "apr_652b86"
+      }
+    ],
+    "total_latency_ms": 0.4,
+    "total_cost_usd": 0.000748
+  }
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 5: Guardrail у коді: знижка 25% > 15% → потрібне схвалення людини   [2m(слайд 37–38, 30)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 200 [32m✅[0m
+       [2mагент для high-risk C1224: status=pending_approval, offer=25% знижка лояльності + пріоритетна підтримка, approval=apr_17788b[0m
+  [33mPOST[0m /v1/approvals/apr_17788b/decide            → 403 [32m✅[0m
+       [2moperator намагається схвалити сам: {"detail": "Role 'operator' lacks scope 'approvals:decide'"}[0m
+  [33mGET [0m /v1/approvals                              → 200 [32m✅[0m
+       [2madmin бачить чергу схвалень: 2 в очікуванні[0m
+  [33mPOST[0m /v1/approvals/apr_17788b/decide            → 200 [32m✅[0m
+       [2madmin схвалює: approved_and_sent by carol@telco.com[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 6: Rate limit (token bucket) для telco-b2b: 6 запитів/хв   [2m(слайд 15, 44)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  Статуси 9 запитів поспіль: [32m200[0m [32m200[0m [32m200[0m [32m200[0m [32m200[0m [32m200[0m [31m429[0m [31m429[0m [31m429[0m
+  [2mінші орендарі не страждають — ліміт на орендаря:[0m
+  [33mGET [0m /v1/models                                 → 200 [32m✅[0m
+       [2mcrm у цей же момент: ok[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 7: Облік витрат: бюджет telco-trial $0.0012 → alert на 90% → блок на 4-му запиті   [2m(слайд 17, 44)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 200 [32m✅[0m
+       [2mагент #1: cost=$0.000506[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 200 [32m✅[0m
+       [2mагент #2: cost=$0.000506[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 200 [32m✅[0m
+       [2mагент #3: cost=$0.000506  ⚠️ budget_alert[0m
+  [33mPOST[0m /v1/agents/retention-agent/invoke          → 429 [32m✅[0m
+       [2mагент #4: БЛОК: budget_exceeded — витрачено $0.001518 з $0.0012[0m
+
+[36m══════════════════════════════════════════════════════════════════════════════
+  Сценарій 8: Комплаєнс: usage, «усі рішення щодо клієнта X», незмінність журналу   [2m(слайд 26, 28–29)[0m[36m
+══════════════════════════════════════════════════════════════════════════════[0m
+  [33mGET [0m /v1/billing/usage                          → 200 [32m✅[0m
+       [2madmin: billing usage: spent=$0.001482 з $50.0 (0.0%)[0m
+  [33mGET [0m /v1/audit/customers/C1224                  → 200 [32m✅[0m
+       [2madmin: аудит щодо C1224: подій у журналі: 4[0m
+       [2m18:03:36 /v1/models/churn-predictor/predict 200 score=0.987[0m
+       [2m18:03:36 /v1/models/churn-predictor/predict 200 score=0.987[0m
+       [2m18:03:36 /v1/agents/retention-agent/invoke  200 pending_approval[0m
+       [2m18:03:36 /v1/approvals/apr_17788b/decide    200 approved_and_sent[0m
+  [33mGET [0m /v1/audit/customers/C1224                  → 403 [32m✅[0m
+       [2moperator: аудит (admin-only): {"detail": "Role 'operator' lacks scope 'audit:read'"}[0m
+  [32m✅[0m спроба DELETE FROM audit_events → audit log is append-only
+
+[36mЗвіт з аудиту (заміна дашборда Grafana):[0m
+
+── Запити, помилки, затримка та витрати по орендарях
+   tenant       requests  2xx  401/403  429  p95_ms  cost_usd
+   telco-b2b    9         6    0        3    1       0       
+   telco-crm    18        12   4        0    2       0.001482
+   telco-trial  5         4    0        1    5       0.001518
+   unknown      5         2    3        0    1       0       
+
+── Відмови та політики (401/403/429)
+   tenant       user             path                                status  decision                                        
+   telco-crm    bob@telco.com    /v1/audit/customers/C1224           403     denied: role 'operator' lacks 'audit:read'      
+   telco-trial  erin@trial.com   /v1/agents/retention-agent/invoke   429     budget_exceeded                                 
+   telco-b2b    dave@b2b.com     /v1/models                          429     rate_limited                                    
+   telco-b2b    dave@b2b.com     /v1/models                          429     rate_limited                                    
+   telco-b2b    dave@b2b.com     /v1/models                          429     rate_limited                                    
+   telco-crm    bob@telco.com    /v1/approvals/apr_17788b/decide     403     denied: role 'operator' lacks 'approvals:decide'
+   telco-crm    bob@telco.com    /v1/billing/usage                   403     denied: role 'operator' lacks 'billing:read'    
+   telco-crm    alice@telco.com  /v1/models/churn-predictor/predict  403     denied: role 'viewer' lacks 'models:invoke'     
+   unknown      anonymous        /v1/models                          401     401: ExpiredSignatureError                      
+   unknown      anonymous        /v1/models                          401     401: InvalidSignatureError                      
+   unknown      anonymous        /v1/models                          401     401: DecodeError                                
+
+── Алерти платформи
+   tenant       decision                     
+   telco-trial  budget_alert: 126% of $0.0012
+
+[36m══════════════════════════════════════════════════════════════════════════════[0m
+  Перевірок: 33   [32mуспішно: 33[0m   [32mневдало: 0[0m

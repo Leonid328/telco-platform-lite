@@ -1,0 +1,33 @@
+model_card:
+  name: clv-predictor
+  version: "1.0.0"
+  owners: ["telco-ml-platform"]
+  intended_use: >
+    Predict 12-month customer lifetime value for existing prepaid and postpaid
+    subscribers so retention and CRM agents can rank offers. Not for credit
+    scoring, insurance, or automated account closure.
+  limitations:
+    - Cold start: customers with < 30 days of history have high error; fall back to segment median.
+    - Trained on EU retail base 2024–2025; not calibrated for wholesale or new markets.
+    - Does not capture future tariff changes or competitor campaigns.
+  data_privacy:
+    gdpr_redact:
+      - email
+      - phone
+      - full_name
+      - iban
+      - national_id
+      - precise_home_address
+    allowed_features:
+      - tenure_months
+      - arpu_band
+      - product_mix
+      - support_tickets_90d
+    retention: hashed customer_ref in audit; raw PII never leaves the CRM data plane.
+  evaluation:
+    metric: mae_eur
+    threshold: 8.5
+  registry_stage: staging
+  control_vs_data_plane: >
+    Card, registry alias and promotion gate live in the control plane (Git + CI).
+    Feature store reads and online inference run in the data plane behind the gateway.
